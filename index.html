@@ -1086,14 +1086,14 @@ async function delPhoto(id){try{await del("photos",id);if(sb)await rpc("link_del
 let fsMode="log",fsRes=[];
 async function foodSearch(q,box){
   q=q.trim();if(q.length<2)return;box.innerHTML='<div class="empty">Searching…</div>';
-  const res=[];
+  const res=[];let busy=false;
   const tc=t=>String(t||"").toLowerCase().replace(/(^|[\s,(])([a-z])/g,(m,x,y)=>x+y.toUpperCase());
-  const usda=fetch("https://api.nal.usda.gov/fdc/v1/foods/search?api_key=DEMO_KEY&pageSize=14&dataType=Foundation&dataType=SR%20Legacy&dataType=Survey%20%28FNDDS%29&dataType=Branded&query="+encodeURIComponent(q)).then(r=>r.json()).then(j=>(j.foods||[]).forEach(f=>{const g=k=>{const x=(f.foodNutrients||[]).find(n=>n.nutrientName===k&&(k!=="Energy"||n.unitName==="KCAL"));return x?x.value:null};const cal=g("Energy");if(cal==null)return;
+  const usda=fetch("https://api.nal.usda.gov/fdc/v1/foods/search?api_key=DEMO_KEY&pageSize=14&dataType=Foundation&dataType=SR%20Legacy&dataType=Survey%20%28FNDDS%29&dataType=Branded&query="+encodeURIComponent(q)).then(r=>{if(r.status===429)busy=true;return r.json()}).then(j=>(j.foods||[]).forEach(f=>{const g=k=>{const x=(f.foodNutrients||[]).find(n=>n.nutrientName===k&&(k!=="Energy"||n.unitName==="KCAL"));return x?x.value:null};const cal=g("Energy");if(cal==null)return;
     const br=f.dataType==="Branded",sv=br&&/^g$/i.test(f.servingSizeUnit||"")?num(f.servingSize):null;
     res.push({name:tc(f.description)+(br&&(f.brandName||f.brandOwner)?" ("+tc(f.brandName||f.brandOwner)+")":""),cal,p:g("Protein")||0,c:g("Carbohydrate, by difference")||0,f:g("Total lipid (fat)")||0,g:sv||100,src:br?"label":"USDA",br})})).catch(()=>{});
   const off=Promise.resolve();
   await Promise.all([off,usda]);res.sort((x,y)=>(x.br?1:0)-(y.br?1:0));fsRes=res.slice(0,14);
-  box.innerHTML=fsRes.length?'<ul class="list fs">'+fsRes.map((r,i)=>'<li><span><b>'+esc(r.name)+'</b><br><span class="hint">'+esc(Math.round(r.cal)+" cal · "+r1(r.p)+" P · "+r1(r.c)+" C · "+r1(r.f)+" F per 100 g")+'</span></span><span class="fsadd"><input type="number" inputmode="decimal" min="0" value="'+Math.round(r.g)+'" data-fsg="'+i+'" aria-label="Grams"><small>g</small><button type="button" class="small" data-fs="'+i+'">Add</button></span></li>').join("")+'</ul>':'<div class="empty">Nothing found. Try fewer words, or add it by hand.</div>';
+  box.innerHTML=fsRes.length?'<ul class="list fs">'+fsRes.map((r,i)=>'<li><span><b>'+esc(r.name)+'</b><br><span class="hint">'+esc(Math.round(r.cal)+" cal · "+r1(r.p)+" P · "+r1(r.c)+" C · "+r1(r.f)+" F per 100 g")+'</span></span><span class="fsadd"><input type="number" inputmode="decimal" min="0" value="'+Math.round(r.g)+'" data-fsg="'+i+'" aria-label="Grams"><small>g</small><button type="button" class="small" data-fs="'+i+'">Add</button></span></li>').join("")+'</ul>':'<div class="empty">'+(busy?"Food search is busy right now. Try again in a bit, or add it by hand.":"Nothing found. Try fewer words, or add it by hand.")+'</div>';
 }
 function fsPick(i,box){const r=fsRes[i];if(!r)return;const gEl=box.querySelector('[data-fsg="'+i+'"]'),g=num(gEl&&gEl.value)||r.g,k=g/100;
   const item={name:(r.name+", "+Math.round(g)+" g").slice(0,60),cal:r1(r.cal*k),p:r1(r.p*k),c:r1(r.c*k),f:r1(r.f*k)};
