@@ -281,13 +281,12 @@ footer{font-size:13px;color:var(--soft);margin-top:20px;border-top:1px solid var
 </div></dialog>
 
 <dialog id="authDlg"><div class="dlg">
- <h3 id="auTitle">Sign in</h3>
- <div class="form2"><div style="grid-column:1/-1"><label for="auEmail">Email</label><input id="auEmail" type="email" autocomplete="email"></div>
- <div style="grid-column:1/-1"><label for="auPass">Password</label><input id="auPass" type="password" autocomplete="current-password"></div></div>
- <div class="bar2"><button type="button" class="main" id="auGo">Sign in</button><button type="button" class="ghost" id="auSwap">Create an account</button></div>
- <p class="sub" style="margin-top:12px">No password? <button type="button" class="link" id="auLink">Email me a sign-in link</button></p>
+ <h3 id="auTitle">Your link</h3>
+ <p class="sub">This app has no sign-in. Open the private link Ashton sent you, or paste it here. Keep it to yourself: anyone with it can see and edit your log.</p>
+ <div class="form2"><div style="grid-column:1/-1"><label for="auLinkIn">Link</label><input id="auLinkIn" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your link"></div></div>
+ <div class="bar2"><button type="button" class="main" id="auGo">Open my log</button><button type="button" class="ghost" id="auClose">Use without syncing</button></div>
  <p class="note" id="auMsg"></p>
- <div class="sec" id="auOut" hidden><p class="sub" id="auWho"></p><div class="bar2"><button type="button" id="auSetPw">Set password</button><button type="button" id="auSignOut">Sign out</button></div></div>
+ <div class="sec" id="auOut" hidden><p class="sub" id="auWho"></p><div class="bar2"><button type="button" id="auForget">Forget on this phone</button></div></div>
 </div></dialog>
 
 <div class="toast" id="toast" role="status"></div>
@@ -390,69 +389,69 @@ async function del(c,id){
 let prefTimer=null;
 function savePrefs(){if(ro())return;lsSet("fit-prefs",S.prefs);clearTimeout(prefTimer);prefTimer=setTimeout(async()=>{try{if(db)await db.doc("config/prefs").set({prefs:S.prefs,updatedAt:Date.now()});else if(sb)await sbPut("config","prefs",S.prefs)}catch(e){toast("Settings saved on this phone. Sync failed, will retry.")}},400)}
 function setStatus(){
-  const t=S.mode==="claude"?"Synced to your Claude account":S.mode==="supa"?"Signed in"+(S.user?" as "+S.user:""):"Saved on this phone";
+  const t=S.mode==="claude"?"Synced to your Claude account":S.mode==="supa"?"Synced"+(S.user?" as "+S.user:""):"Saved on this phone";
   $("syncTxt").textContent=S.mode==="phone"?"Local":"Synced";$("dot").className="dot"+(S.mode!=="phone"?" live":"");
   $("sStore").textContent=t+(S.mode==="phone"?". Download a backup now and then so nothing is lost if the phone is wiped.":".");
 }
 
-/* --- Supabase --- */
-const QKEY="fit-queue";
-const row=(kind,id,data)=>Object.assign({id,kind,data,updated_at:new Date().toISOString()},S.uid?{user_id:S.uid}:{});
-async function sbPut(kind,id,data){try{const {error}=await sb.from("records").upsert(row(kind,id,data),{onConflict:"user_id,kind,id"});if(error)throw error}catch(e){queue({op:"put",kind,id,data});throw e}}
-async function sbDel(kind,id){try{const {error}=await sb.from("records").delete().eq("kind",kind).eq("id",id);if(error)throw error}catch(e){queue({op:"del",kind,id});throw e}}
+/* --- Private link (no sign-in). Each person has one secret link; the server keys everything off it. --- */
+const QKEY="fit-queue",LKEY="fit-link";
+let tok=null;
+function rpc(f,body){return fetch(SUPA.url+"/rest/v1/rpc/"+f,{method:"POST",headers:{apikey:SUPA.key,"Content-Type":"application/json"},body:JSON.stringify(Object.assign({tok},body||{}))}).then(async r=>{const t=await r.text();if(!r.ok)throw new Error(t||("HTTP "+r.status));return t?JSON.parse(t):null})}
+async function sbPut(kind,id,data){try{await rpc("link_put",{k:kind,rid:id,d:data})}catch(e){queue({op:"put",kind,id,data});throw e}}
+async function sbDel(kind,id){try{await rpc("link_del",{k:kind,rid:id})}catch(e){queue({op:"del",kind,id});throw e}}
 function queue(x){const q=lsGet(QKEY)||[];q.push(x);lsSet(QKEY,q)}
-async function flush(){const q=lsGet(QKEY)||[];if(!q.length||!sb)return;const left=[];for(const x of q){try{const {error}=x.op==="put"?await sb.from("records").upsert(row(x.kind,x.id,x.data),{onConflict:"user_id,kind,id"}):await sb.from("records").delete().eq("kind",x.kind).eq("id",x.id);if(error)throw error}catch(e){left.push(x)}}lsSet(QKEY,left)}
+async function flush(){const q=lsGet(QKEY)||[];if(!q.length||!sb)return;const left=[];for(const x of q){try{x.op==="put"?await rpc("link_put",{k:x.kind,rid:x.id,d:x.data}):await rpc("link_del",{k:x.kind,rid:x.id})}catch(e){left.push(x)}}lsSet(QKEY,left)}
 async function sbLoad(){
-  const all=[];let from=0;for(;;){const {data,error}=await sb.from("records").select("id,kind,data,user_id").range(from,from+999);if(error)throw error;all.push(...data);if(data.length<1000)break;from+=1000}
-  const shUid=new Map(S.shared.map(s=>[s.uid,s]));
-  const out=all.filter(r=>r.user_id===S.uid||(shUid.has(r.user_id)&&r.kind!=="config"&&r.data&&r.data.lifter===shUid.get(r.user_id).id));
-  S.shared.forEach(s=>{const c=all.find(r=>r.user_id===s.uid&&r.kind==="config"&&r.id==="prefs");s.by=(c&&c.data&&c.data.by&&c.data.by[s.id])||defaultPerson(s.id)});
+  const all=await rpc("link_load")||[];
+  const sh=new Map(S.shared.map(s=>[s.id,s]));
+  const out=all.filter(r=>r.person===S.self||(sh.has(r.person)&&r.kind!=="config"&&r.data&&(r.data.lifter||"ashton")===r.person));
+  S.shared.forEach(s=>{const c=all.find(r=>r.person===s.id&&r.kind==="config"&&r.id==="prefs");s.by=(c&&c.data&&c.data.by&&c.data.by[s.id])||defaultPerson(s.id)});
   COLLS.forEach(c=>{S.data[c]=out.filter(r=>r.kind===c).map(r=>r.data);saveLocal(c)});
-  const pr=out.find(r=>r.user_id===S.uid&&r.kind==="config"&&r.id==="prefs");if(pr&&pr.data&&Array.isArray(pr.data.people)){S.prefs=pr.data;lsSet("fit-prefs",S.prefs)}else{S.prefs=null}
+  const pr=out.find(r=>r.person===S.self&&r.kind==="config"&&r.id==="prefs");if(pr&&pr.data&&Array.isArray(pr.data.people)){S.prefs=pr.data;lsSet("fit-prefs",S.prefs)}else{S.prefs=null}
   ensurePrefs();if(!pr)savePrefs();
 }
+function tokFrom(v){const m=String(v||"").match(/[0-9a-f]{24,64}/i);return m?m[0].toLowerCase():null}
 async function startSupa(){
   $("acctBtn").hidden=false;
-  try{const mod=await import("https://esm.sh/@supabase/supabase-js@2");sb=mod.createClient(SUPA.url,SUPA.key,{auth:{persistSession:true,autoRefreshToken:true}})}catch(e){sb=null;toast("Can't reach the sign-in service. Working on this phone for now.");return}
-  const {data:{session}}=await sb.auth.getSession();
-  if(session)await afterLogin(session);else openAuth();
-  sb.auth.onAuthStateChange((ev,s)=>{if(ev==="SIGNED_OUT"){S.mode="phone";S.user=null;S.uid=null;setStatus();openAuth()}else if(ev==="SIGNED_IN"&&s&&s.user&&s.user.id!==S.uid){setTimeout(()=>afterLogin(s),0)}});
-  if(/access_token|type=invite|type=magiclink/.test(location.hash))history.replaceState(null,"",location.pathname);
+  const fromUrl=/[#&?]k=/.test(location.href)?tokFrom((location.href.match(/[#&?]k=([0-9a-f]+)/i)||[])[1]):null;
+  if(fromUrl){history.replaceState(null,"",location.pathname+location.search.replace(/[?&]k=[0-9a-f]+/i,""));await useLink(fromUrl,true)}
+  else if(lsGet(LKEY))await useLink(lsGet(LKEY),false);
+  else openAuth();
   addEventListener("online",flush);
 }
-async function afterLogin(session){
-  let me=null;try{const {data,error}=await sb.rpc("whoami");if(error)throw error;me=data}catch(e){toast("Couldn't check your access. Check your signal and reopen.");return}
-  if(!me||!me.member){openAuth();$("auMsg").textContent="This app is private. Ask Ashton to add "+session.user.email+".";await sb.auth.signOut();return}
-  S.self=me.person;S.shared=(me.shared||[]).filter(s=>s.uid).map(s=>({id:s.person,name:s.name,uid:s.uid,by:null}));
-  S.user=session.user.email;S.uid=session.user.id;S.mode="supa";setStatus();
-  const scope="fit-owner";const prev=lsGet(scope);
-  if(prev&&prev!==session.user.id){COLLS.forEach(c=>{S.data[c]=[];saveLocal(c)});S.prefs=null;localStorage.removeItem(QKEY)}
-  if(!prev){COLLS.forEach(c=>S.data[c].forEach(r=>{if(!r||!r.id)return;if(S.self!=="ashton"&&(r.lifter||"ashton")==="ashton")r.lifter=S.self;queue({op:"put",kind:c,id:r.id,data:r})}))}
-  lsSet(scope,session.user.id);
+async function useLink(t,fresh){
+  const prevTok=tok;tok=t;
+  let me=null;try{me=await rpc("link_whoami")}catch(e){
+    if(!fresh&&lsGet(LKEY)===t){sb=true;S.self=lsGet("fit-person")||"ashton";S.user=lsGet("fit-who")||"";S.mode="supa";ensurePrefs();setStatus();renderAll();toast("Offline. Logging on this phone, will sync when you're back online.")}
+    else{tok=prevTok;toast("Can't reach the server. Check your signal and try again.")}
+    return false}
+  if(!me||!me.ok){tok=prevTok;openAuth();$("auMsg").textContent="That link doesn't work. Ask Ashton for yours.";return false}
+  const prev=lsGet("fit-person");
+  if(prev!==me.person){
+    if(COLLS.some(c=>S.data[c].length))lsSet("fit-before-link",{data:S.data,prefs:S.prefs,when:Date.now()});
+    const keep=prev?[]:COLLS.flatMap(c=>S.data[c].filter(r=>r&&r.id&&(r.lifter||"ashton")===me.person).map(r=>({op:"put",kind:c,id:r.id,data:r})));
+    COLLS.forEach(c=>{S.data[c]=[];saveLocal(c)});S.prefs=null;lsSet(QKEY,keep);
+  }
+  lsSet(LKEY,t);lsSet("fit-person",me.person);lsSet("fit-who",me.name);
+  sb=true;S.self=me.person;S.user=me.name;S.mode="supa";
+  S.shared=(me.shared||[]).map(s=>({id:s.person,name:s.name,by:null}));
+  if(prev!==me.person){S.lifter=me.person;lsSet("fit-lifter",S.lifter)}
+  setStatus();
   try{await flush();await sbLoad()}catch(e){toast("Couldn't load your data. Check your signal and reopen.")}
-  renderAll();$("authDlg").close&&$("authDlg").open&&$("authDlg").close();
+  renderAll();const d=$("authDlg");if(d.open)d.close();
+  return true;
 }
-let auMode="in";
-async function sendLink(){
-  const email=$("auEmail").value.trim();if(!/.+@.+\..+/.test(email)){$("auMsg").textContent="Enter your email first.";return}
-  $("auLink").disabled=true;$("auMsg").textContent="";
-  try{const {error}=await sb.auth.signInWithOtp({email,options:{emailRedirectTo:location.origin+location.pathname}});if(error)throw error;$("auMsg").textContent="Sent. Open the link in that email on this device."}
-  catch(e){$("auMsg").textContent=/not.authorized|address_not_authorized/i.test(String(e&&e.message))?"Email links aren't turned on for this address yet. Use a password instead.":String(e&&e.message||"That didn't send. Try again.")}
-  $("auLink").disabled=false;
-}
-async function setPw(){
-  const pw=$("auPass").value;if(pw.length<8){$("auMsg").textContent="Type a new password of 8 or more characters in the box above, then tap Set password.";$("auPass").focus();return}
-  const {error}=await sb.auth.updateUser({password:pw});$("auMsg").textContent=error?String(error.message):"Password saved. You can sign in with it anywhere.";if(!error)$("auPass").value="";
-}
-function openAuth(){const d=$("authDlg");$("auOut").hidden=!S.user;$("auWho").textContent=S.user?"Signed in as "+S.user:"";$("auMsg").textContent="";if(!d.open)d.showModal()}
+function openAuth(){const d=$("authDlg");$("auOut").hidden=!S.user;$("auWho").textContent=S.user?"This is "+S.user+"'s link.":"";$("auMsg").textContent="";$("auLinkIn").value="";if(!d.open)d.showModal()}
 async function doAuth(){
-  const email=$("auEmail").value.trim(),pw=$("auPass").value;if(!email||pw.length<8){$("auMsg").textContent="Enter your email and a password of 8 or more characters.";return}
+  const t=tokFrom($("auLinkIn").value);if(!t){$("auMsg").textContent="Paste the whole link Ashton sent you.";return}
   $("auGo").disabled=true;$("auMsg").textContent="";
-  try{
-    if(auMode==="in"){const {data,error}=await sb.auth.signInWithPassword({email,password:pw});if(error)throw error;await afterLogin(data.session)}
-    else{const {data,error}=await sb.auth.signUp({email,password:pw});if(error)throw error;if(data.session)await afterLogin(data.session);else $("auMsg").textContent="Check your email to confirm your account, then sign in."}
-  }catch(e){$("auMsg").textContent=String(e&&e.message||"That didn't work. Try again.")}
+  await useLink(t,true);
   $("auGo").disabled=false;
+}
+function forgetLink(){
+  [LKEY,"fit-person","fit-who",QKEY,"fit-prefs"].forEach(k=>localStorage.removeItem(k));COLLS.forEach(c=>{S.data[c]=[];saveLocal(c)});
+  tok=null;sb=null;S.user=null;S.mode="phone";S.shared=[];S.self="ashton";S.prefs=null;ensurePrefs();renderAll();openAuth();
 }
 
 /* ================= Training logic ================= */
@@ -826,7 +825,7 @@ document.addEventListener("change",e=>{const t=e.target;if(t.closest('section[da
 document.addEventListener("click",async e=>{
   const b=e.target.closest("button");if(!b)return;
   if(b.closest("#setDlg")){onSettingsClick(b);return}
-  if(b.closest("#authDlg")){if(b.id==="auGo")doAuth();if(b.id==="auSwap"){auMode=auMode==="in"?"up":"in";$("auTitle").textContent=auMode==="in"?"Sign in":"Create an account";$("auGo").textContent=auMode==="in"?"Sign in":"Create account";b.textContent=auMode==="in"?"Create an account":"I have an account";$("auPass").autocomplete=auMode==="in"?"current-password":"new-password"}if(b.id==="auLink"&&sb)sendLink();if(b.id==="auSetPw"&&sb)setPw();if(b.id==="auSignOut"&&sb){await sb.auth.signOut()}return}
+  if(b.closest("#authDlg")){if(b.id==="auGo")doAuth();if(b.id==="auForget"){if(!b.dataset.ok){b.dataset.ok="1";b.textContent="Tap again to forget";setTimeout(()=>{b.dataset.ok="";b.textContent="Forget on this phone"},3000);return}forgetLink()}if(b.id==="auClose")$("authDlg").close();return}
   if(b.dataset.who){if(b.dataset.who===S.lifter)return;S.lifter=b.dataset.who;lsSet("fit-lifter",S.lifter);loadDraft();S.fDate=today();$("aiOut").textContent="";renderAll();return}
   if(b.id==="setBtn"){renderSettings();$("setDlg").showModal();return}
   if(b.id==="acctBtn"){openAuth();return}
@@ -853,7 +852,7 @@ document.addEventListener("click",async e=>{
     renderAll()}
 });
 $("newEx").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();addExercise()}});
-$("auPass").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();doAuth()}});
+$("auLinkIn").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();doAuth()}});
 addEventListener("hashchange",view);
 if(window.ResizeObserver){const ro=new ResizeObserver(()=>{if(location.hash==="#progress"){drawLift();renderBw(mine("body").sort((a,b)=>a.date<b.date?-1:1))}});ro.observe($("fig"))}
 matchMedia("(prefers-color-scheme: dark)").addEventListener&&matchMedia("(prefers-color-scheme: dark)").addEventListener("change",applyTheme);
