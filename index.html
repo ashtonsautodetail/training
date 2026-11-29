@@ -1024,7 +1024,9 @@ function renderDevices(){
   $("slpCard").hidden=!hasS;$("recCard").hidden=!hasD;
   [renderSleep,renderRec,renderSteps].forEach(f=>{try{f()}catch(e){}});
   const last=devOf(S.lifter).pop();
-  $("devTxt").textContent=last?"Last sync "+md(last.date)+(last.src?" from "+last.src:"")+".":ro()?pname(S.lifter)+" hasn't connected a watch yet.":"No watch or band connected yet.";
+  const fb=last&&last.src==="Fitbit";
+  $("devTxt").textContent=fb?"Fitbit connected. It updates on its own every morning. Last sync "+md(last.date)+".":last?"Last sync "+md(last.date)+(last.src?" from "+last.src:"")+".":ro()?pname(S.lifter)+" hasn't connected a watch yet.":"No watch or band connected yet.";
+  $("devBtn").textContent=fb?"Details":"Connect";
   $("devBtn").hidden=ro();
 }
 function openDevices(){
