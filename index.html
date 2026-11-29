@@ -987,7 +987,7 @@ function readiness(l){
   const hv=dev.filter(r=>num(r.hrv)).slice(-29);
   if(hv.length>=6&&last&&num(last.hrv)){const base=hv.slice(0,-1).reduce((a,r)=>a+num(r.hrv),0)/(hv.length-1),pc=(num(last.hrv)-base)/base*100;add("HRV vs your usual",(pc>=0?"+":"")+Math.round(pc)+"%",70+pc*2.5,20)}
   if(!wt)return null;
-  const s=Math.round(sc/wt),low=parts.filter(p=>p[2]<50).map(p=>p[0].toLowerCase());
+  const s=Math.round(sc/wt),low=parts.filter(p=>p[2]<50).map(p=>p[0].replace(/^[A-Z][a-z]/,m=>m.toLowerCase()));
   const call=s>=75?["Push it","Go for more weight or an extra set today."]:s>=50?["Train normal","Hit the plan. Skip PR attempts if it feels heavy."]:["Go lighter","Drop the weight about 10 percent, or do cardio and stretching."];
   return {s,call,parts,why:low.length?"Held back by "+low.join(" and ")+".":"Nothing is holding you back."};
 }
@@ -1087,11 +1087,12 @@ let fsMode="log",fsRes=[];
 async function foodSearch(q,box){
   q=q.trim();if(q.length<2)return;box.innerHTML='<div class="empty">Searching…</div>';
   const res=[];
-  const off=fetch("https://search.openfoodfacts.org/search?q="+encodeURIComponent(q)+"&page_size=8&fields=code,product_name,brands,serving_size,serving_quantity,nutriments").then(r=>r.json()).then(j=>(j.hits||[]).forEach(h=>{const n=h.nutriments||{};if(n["energy-kcal_100g"]==null||!h.product_name)return;
-    res.push({name:h.product_name+(h.brands&&h.brands.length?" ("+[].concat(h.brands)[0]+")":""),cal:n["energy-kcal_100g"],p:n.proteins_100g||0,c:n.carbohydrates_100g||0,f:n.fat_100g||0,g:num(h.serving_quantity)||100,src:"label"})})).catch(()=>{});
-  const usda=fetch("https://api.nal.usda.gov/fdc/v1/foods/search?api_key=DEMO_KEY&pageSize=6&dataType=Foundation,SR%20Legacy,Survey%20(FNDDS)&query="+encodeURIComponent(q)).then(r=>r.json()).then(j=>(j.foods||[]).forEach(f=>{const g=k=>{const x=(f.foodNutrients||[]).find(n=>n.nutrientName===k&&(k!=="Energy"||n.unitName==="KCAL"));return x?x.value:null};const cal=g("Energy");if(cal==null)return;
-    res.push({name:f.description.charAt(0)+f.description.slice(1).toLowerCase(),cal,p:g("Protein")||0,c:g("Carbohydrate, by difference")||0,f:g("Total lipid (fat)")||0,g:100,src:"USDA"})})).catch(()=>{});
-  await Promise.all([off,usda]);fsRes=res.slice(0,14);
+  const tc=t=>String(t||"").toLowerCase().replace(/(^|[\s,(])([a-z])/g,(m,x,y)=>x+y.toUpperCase());
+  const usda=fetch("https://api.nal.usda.gov/fdc/v1/foods/search?api_key=DEMO_KEY&pageSize=14&dataType=Foundation&dataType=SR%20Legacy&dataType=Survey%20%28FNDDS%29&dataType=Branded&query="+encodeURIComponent(q)).then(r=>r.json()).then(j=>(j.foods||[]).forEach(f=>{const g=k=>{const x=(f.foodNutrients||[]).find(n=>n.nutrientName===k&&(k!=="Energy"||n.unitName==="KCAL"));return x?x.value:null};const cal=g("Energy");if(cal==null)return;
+    const br=f.dataType==="Branded",sv=br&&/^g$/i.test(f.servingSizeUnit||"")?num(f.servingSize):null;
+    res.push({name:tc(f.description)+(br&&(f.brandName||f.brandOwner)?" ("+tc(f.brandName||f.brandOwner)+")":""),cal,p:g("Protein")||0,c:g("Carbohydrate, by difference")||0,f:g("Total lipid (fat)")||0,g:sv||100,src:br?"label":"USDA",br})})).catch(()=>{});
+  const off=Promise.resolve();
+  await Promise.all([off,usda]);res.sort((x,y)=>(x.br?1:0)-(y.br?1:0));fsRes=res.slice(0,14);
   box.innerHTML=fsRes.length?'<ul class="list fs">'+fsRes.map((r,i)=>'<li><span><b>'+esc(r.name)+'</b><br><span class="hint">'+esc(Math.round(r.cal)+" cal · "+r1(r.p)+" P · "+r1(r.c)+" C · "+r1(r.f)+" F per 100 g")+'</span></span><span class="fsadd"><input type="number" inputmode="decimal" min="0" value="'+Math.round(r.g)+'" data-fsg="'+i+'" aria-label="Grams"><small>g</small><button type="button" class="small" data-fs="'+i+'">Add</button></span></li>').join("")+'</ul>':'<div class="empty">Nothing found. Try fewer words, or add it by hand.</div>';
 }
 function fsPick(i,box){const r=fsRes[i];if(!r)return;const gEl=box.querySelector('[data-fsg="'+i+'"]'),g=num(gEl&&gEl.value)||r.g,k=g/100;
