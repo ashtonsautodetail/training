@@ -201,6 +201,9 @@ footer{font-size:13px;color:var(--soft);margin-top:24px;padding-top:12px}
 .frame2{background:linear-gradient(200deg,color-mix(in oklab,var(--acc) 22%,var(--card-solid)) 0%,var(--card-solid) 55%);border-color:color-mix(in oklab,var(--acc) 18%,var(--line))}
 @media(prefers-reduced-motion:no-preference){.ring circle{animation:pop .5s var(--spring) both}.ph,.chip{transition:transform .45s var(--spring),background-color .25s}}
 @media(max-width:420px){.rdy{grid-template-columns:96px 1fr}.ring{width:96px;height:96px}}
+.btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+a.btn.main{background:linear-gradient(180deg,color-mix(in oklab,var(--acc),#fff 14%),var(--acc));border-color:transparent;color:var(--on-acc);box-shadow:0 10px 24px -10px var(--acc),inset 0 1px 0 rgba(255,255,255,.18)}
+.snapbtn{width:100%;min-height:52px;font-size:16px}
 @keyframes rise{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:none}}
 @keyframes sheetIn{from{opacity:0;transform:translateY(40px) scale(.98)}to{opacity:1;transform:none}}
 @keyframes toastIn{from{opacity:0;transform:translate(-50%,14px) scale(.96)}to{opacity:1;transform:translate(-50%,0)}}
@@ -272,6 +275,9 @@ footer{font-size:13px;color:var(--soft);margin-top:24px;padding-top:12px}
   <div class="mrow"><span>Water</span><span class="v" id="wTxt"></span><div class="meter" id="wMeter"><i></i></div></div>
   <div class="bar2"><button type="button" class="small" data-water="8">+ 8 oz</button><button type="button" class="small" data-water="16">+ 16 oz</button><button type="button" class="small" data-water="32">+ 32 oz</button><button type="button" class="small ghost" data-water="-8">− 8 oz</button></div>
  </div>
+ <div class="card wide snap" id="snapCard"><div class="ch"><h2>Snap a meal</h2><span class="kicker">AI breakdown</span></div>
+  <p class="note" style="margin-top:0">Take a photo of your plate. Claude estimates calories, protein, carbs and fat, you check it, then it lands in your log.</p>
+  <a class="btn main snapbtn" id="snapLink" href="https://claude.ai/artifact/KJtSDVYaJwUvUByK2DvBtR" target="_blank" rel="noopener">Take a meal photo</a></div>
  <div class="card"><div class="ch"><h2><b>02</b>Quick add</h2><span class="kicker">1 serving</span></div><div class="qf" id="qf"></div>
   <p class="note">Numbers are typical label values. Edit any entry after you add it, or save your own foods below.</p></div>
  <div class="card"><div class="ch"><h2><b>03</b>Add food</h2></div>
@@ -549,9 +555,23 @@ async function syncFromUrl(){
       await rpc("link_put",{tok:p.k,k:"device",rid:id,d:rec});n++}
     document.title="Synced "+n+" days";toast("Band synced: "+n+" days.")}catch(e){document.title="Sync failed"}
 }
+/* Meal Scan drop-in: #meal=<person>.<base64url {s,d,m,i:[[name,cal,p,c,f]]}>. Adds that person's foods; same scan id overwrites, never doubles. */
+const MEALSCAN="https://claude.ai/artifact/KJtSDVYaJwUvUByK2DvBtR";
+async function mealFromUrl(){
+  const m=location.hash.match(/^#meal=([a-z]+)\.([A-Za-z0-9_-]+)$/);if(!m)return;
+  history.replaceState(null,"",location.pathname+location.search+"#fuel");
+  const p=OPEN.find(x=>x.id===m[1]);if(!p){toast("That meal link didn't work.");return}
+  try{const o=JSON.parse(decodeURIComponent(escape(atob(m[2].replace(/-/g,"+").replace(/_/g,"/")))));
+    const sid=/^s[a-z0-9]{4,14}$/.test(o.s||"")?o.s:"s"+Date.now().toString(36),date=/^\d{4}-\d\d-\d\d$/.test(o.d||"")?o.d:today(),meal=["Breakfast","Lunch","Dinner","Snack"].includes(o.m)?o.m:mealDefault();
+    const ok=v=>{v=num(v);return v!=null&&v>=0&&v<5000?r1(v):0};let n=0,cal=0;
+    for(const [i,it] of (Array.isArray(o.i)?o.i:[]).slice(0,12).entries()){if(!Array.isArray(it)||!String(it[0]||"").trim())continue;
+      const id="m"+p.id[0]+"_"+sid+"_"+i,rec={id,lifter:p.id,date,meal,name:String(it[0]).slice(0,60),qty:1,cal:ok(it[1]),p:ok(it[2]),c:ok(it[3]),f:ok(it[4]),src:"photo",createdAt:Date.now()+i};
+      await rpc("link_put",{tok:p.k,k:"meals",rid:id,d:rec});n++;cal+=rec.cal}
+    document.title="Logged "+n+" items";setTimeout(()=>toast(n?"Logged "+n+" item"+(n>1?"s":"")+" from your photo, "+Math.round(cal)+" cal.":"Nothing to log from that photo."),900)}catch(e){document.title="Meal log failed";toast("That meal didn't log. Try the button again.")}
+}
 async function startSupa(){
   $("acctBtn").hidden=false;
-  await syncFromUrl();
+  await syncFromUrl();await mealFromUrl();
   const fromUrl=/[#&?]k=/.test(location.href)?tokFrom((location.href.match(/[#&?]k=([0-9a-f]+)/i)||[])[1]):null;
   if(fromUrl){history.replaceState(null,"",location.pathname+location.search.replace(/[?&]k=[0-9a-f]+/i,""));await useLink(fromUrl,true)}
   else if(lsGet(LKEY))await useLink(lsGet(LKEY),false);
@@ -823,6 +843,7 @@ function renderFuel(){
   const all=qfAll();
   $("qf").innerHTML=all.map((f,i)=>'<button type="button" data-qf="'+i+'"'+(f[5]?' class="rc"':'')+'>'+esc(f[0])+'<small>'+Math.round(f[1])+'</small></button>').join("");
   if(!$("fMeal").dataset.set){$("fMeal").value=mealDefault()}
+  const sn=$("snapCard");if(sn){sn.hidden=ro();$("snapLink").href=MEALSCAN+"#"+S.lifter}
   const m=S.data.meals.filter(x=>(x.lifter||"ashton")===S.lifter&&x.date===d).sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
   $("fLog").innerHTML=m.length?["Breakfast","Lunch","Dinner","Snack"].map(g=>{const it=m.filter(x=>x.meal===g);if(!it.length)return "";const s=it.reduce((a,x)=>({cal:a.cal+(num(x.cal)||0),p:a.p+(num(x.p)||0)}),{cal:0,p:0});
     return '<div style="margin-bottom:10px"><div class="ch" style="margin:6px 0"><span class="kicker">'+g+'</span><span class="kicker">'+Math.round(s.cal)+' cal · '+Math.round(s.p)+' g</span></div><ul class="list">'+it.map(x=>'<li><span>'+esc(x.name)+(num(x.qty)&&x.qty!==1?' <span class="r">×'+esc(x.qty)+'</span>':'')+'<br><span class="hint">'+esc(Math.round(num(x.cal)||0)+" cal · "+r1(num(x.p)||0)+" P · "+r1(num(x.c)||0)+" C · "+r1(num(x.f)||0)+" F")+'</span></span><span><button type="button" class="small ghost" data-mdel="'+esc(x.id)+'">Delete</button></span></li>').join("")+'</ul></div>'}).join(""):'<div class="empty">No food logged for this day.</div>';
