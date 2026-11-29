@@ -419,7 +419,11 @@ async function startSupa(){
   else if(lsGet(LKEY))await useLink(lsGet(LKEY),false);
   else openAuth();
   addEventListener("online",flush);
+  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")refresh()});
+  setInterval(()=>{if(document.visibilityState==="visible")refresh()},60000);
 }
+let refreshing=false;
+async function refresh(){if(!tok||!sb||refreshing)return;refreshing=true;try{await flush();if(!(lsGet(QKEY)||[]).length){await sbLoad();renderAll()}}catch(e){}refreshing=false}
 async function useLink(t,fresh){
   const prevTok=tok;tok=t;
   let me=null;try{me=await rpc("link_whoami")}catch(e){
