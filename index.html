@@ -45,6 +45,8 @@ h1{font:700 clamp(30px,7vw,44px)/1 var(--cond);margin:0;letter-spacing:.01em}
 button,.btn{font:600 15px Barlow,sans-serif;min-height:44px;padding:0 14px;border:1px solid var(--line2);border-radius:6px;background:var(--card);color:var(--ink);cursor:pointer}
 button.main{background:var(--acc);border-color:var(--acc);color:var(--on-acc)}
 button.ghost{background:transparent}
+button.link{border:0;background:none;padding:0;min-height:0;color:var(--acc);text-decoration:underline;text-underline-offset:3px;font-size:inherit}
+#who .ro{font:500 10px var(--mono);letter-spacing:.08em;text-transform:uppercase;opacity:.7;margin-left:4px}
 button.small{min-height:36px;padding:0 10px;font-size:14px}
 button.x{color:var(--soft);min-height:40px;width:40px;padding:0;background:transparent}
 button:disabled{opacity:.5}
@@ -283,8 +285,9 @@ footer{font-size:13px;color:var(--soft);margin-top:20px;border-top:1px solid var
  <div class="form2"><div style="grid-column:1/-1"><label for="auEmail">Email</label><input id="auEmail" type="email" autocomplete="email"></div>
  <div style="grid-column:1/-1"><label for="auPass">Password</label><input id="auPass" type="password" autocomplete="current-password"></div></div>
  <div class="bar2"><button type="button" class="main" id="auGo">Sign in</button><button type="button" class="ghost" id="auSwap">Create an account</button></div>
+ <p class="sub" style="margin-top:12px">No password? <button type="button" class="link" id="auLink">Email me a sign-in link</button></p>
  <p class="note" id="auMsg"></p>
- <div class="sec" id="auOut" hidden><p class="sub" id="auWho"></p><button type="button" id="auSignOut">Sign out</button></div>
+ <div class="sec" id="auOut" hidden><p class="sub" id="auWho"></p><div class="bar2"><button type="button" id="auSetPw">Set password</button><button type="button" id="auSignOut">Sign out</button></div></div>
 </div></dialog>
 
 <div class="toast" id="toast" role="status"></div>
@@ -348,18 +351,22 @@ const FOODS=[["Egg",72,6.3,0.4,4.8],["Whole milk, 1 cup",149,7.7,11.7,7.9],["Pea
 
 /* ================= State ================= */
 const COLLS=["sessions","acft","meals","body","water"];
-const S={data:{sessions:[],acft:[],meals:[],body:[],water:[]},prefs:null,lifter:lsGet("fit-lifter")||"ashton",day:null,fDate:today(),mode:"phone",user:null};
+const S={data:{sessions:[],acft:[],meals:[],body:[],water:[]},prefs:null,self:"ashton",shared:[],lifter:lsGet("fit-lifter")||"ashton",day:null,fDate:today(),mode:"phone",user:null};
 COLLS.forEach(c=>S.data[c]=lsGet("fit-"+c)||[]);
 /* carry over v3 sessions/acft if present */
 S.prefs=lsGet("fit-prefs");
 function ensurePrefs(){
-  if(!S.prefs||!Array.isArray(S.prefs.people))S.prefs={v:4,people:clone(DEF_PEOPLE),by:{}};
+  if(!S.prefs||!Array.isArray(S.prefs.people))S.prefs={v:4,people:S.self==="ashton"?clone(DEF_PEOPLE):[{id:S.self,name:"Me"}],by:{}};
   S.prefs.people.forEach(p=>{if(!S.prefs.by[p.id])S.prefs.by[p.id]=defaultPerson(p.id)});
-  if(!S.prefs.people.some(p=>p.id===S.lifter))S.lifter=S.prefs.people[0].id;
+  if(!people().some(p=>p.id===S.lifter))S.lifter=S.prefs.people[0].id;
 }
 ensurePrefs();
-const P=()=>S.prefs.by[S.lifter];
-const pname=id=>{const p=S.prefs.people.find(x=>x.id===id);return p?p.name:id};
+function people(){return S.prefs.people.concat(S.shared.map(s=>({id:s.id,name:s.name,ro:true})))}
+const shOf=id=>S.shared.find(s=>s.id===id);
+const ro=()=>!!shOf(S.lifter);
+const P=()=>S.prefs.by[S.lifter]||(shOf(S.lifter)||{}).by||(S.prefs.by[S.lifter]=defaultPerson(S.lifter));
+const pname=id=>{const p=people().find(x=>x.id===id);return p?p.name:id};
+function roStop(){if(!ro())return false;toast("You're viewing "+pname(S.lifter)+". Switch to Me to log.");return true}
 const mine=c=>S.data[c].filter(r=>(r.lifter||"ashton")===S.lifter);
 
 /* ================= Storage backends ================= */
@@ -369,17 +376,19 @@ const SUPA_ON=!IN_CLAUDE&&/^https:\/\//.test(SUPA.url)&&SUPA.key.length>20;
 let db=null,sb=null;
 function saveLocal(c){lsSet("fit-"+c,S.data[c])}
 async function put(c,rec){
+  if(roStop())throw new Error("view only");
   S.data[c]=[...S.data[c].filter(r=>r.id!==rec.id),rec];saveLocal(c);
   if(db)await db.collection(c).doc(rec.id).set(rec);
   else if(sb)await sbPut(c,rec.id,rec);
 }
 async function del(c,id){
+  if(roStop())return;
   S.data[c]=S.data[c].filter(r=>r.id!==id);saveLocal(c);
   if(db)await db.collection(c).doc(id).delete();
   else if(sb)await sbDel(c,id);
 }
 let prefTimer=null;
-function savePrefs(){lsSet("fit-prefs",S.prefs);clearTimeout(prefTimer);prefTimer=setTimeout(async()=>{try{if(db)await db.doc("config/prefs").set({prefs:S.prefs,updatedAt:Date.now()});else if(sb)await sbPut("config","prefs",S.prefs)}catch(e){toast("Settings saved on this phone. Sync failed, will retry.")}},400)}
+function savePrefs(){if(ro())return;lsSet("fit-prefs",S.prefs);clearTimeout(prefTimer);prefTimer=setTimeout(async()=>{try{if(db)await db.doc("config/prefs").set({prefs:S.prefs,updatedAt:Date.now()});else if(sb)await sbPut("config","prefs",S.prefs)}catch(e){toast("Settings saved on this phone. Sync failed, will retry.")}},400)}
 function setStatus(){
   const t=S.mode==="claude"?"Synced to your Claude account":S.mode==="supa"?"Signed in"+(S.user?" as "+S.user:""):"Saved on this phone";
   $("syncTxt").textContent=S.mode==="phone"?"Local":"Synced";$("dot").className="dot"+(S.mode!=="phone"?" live":"");
@@ -394,9 +403,12 @@ async function sbDel(kind,id){try{const {error}=await sb.from("records").delete(
 function queue(x){const q=lsGet(QKEY)||[];q.push(x);lsSet(QKEY,q)}
 async function flush(){const q=lsGet(QKEY)||[];if(!q.length||!sb)return;const left=[];for(const x of q){try{const {error}=x.op==="put"?await sb.from("records").upsert(row(x.kind,x.id,x.data),{onConflict:"user_id,kind,id"}):await sb.from("records").delete().eq("kind",x.kind).eq("id",x.id);if(error)throw error}catch(e){left.push(x)}}lsSet(QKEY,left)}
 async function sbLoad(){
-  const out=[];let from=0;for(;;){const {data,error}=await sb.from("records").select("id,kind,data").range(from,from+999);if(error)throw error;out.push(...data);if(data.length<1000)break;from+=1000}
+  const all=[];let from=0;for(;;){const {data,error}=await sb.from("records").select("id,kind,data,user_id").range(from,from+999);if(error)throw error;all.push(...data);if(data.length<1000)break;from+=1000}
+  const shUid=new Map(S.shared.map(s=>[s.uid,s]));
+  const out=all.filter(r=>r.user_id===S.uid||(shUid.has(r.user_id)&&r.kind!=="config"&&r.data&&r.data.lifter===shUid.get(r.user_id).id));
+  S.shared.forEach(s=>{const c=all.find(r=>r.user_id===s.uid&&r.kind==="config"&&r.id==="prefs");s.by=(c&&c.data&&c.data.by&&c.data.by[s.id])||defaultPerson(s.id)});
   COLLS.forEach(c=>{S.data[c]=out.filter(r=>r.kind===c).map(r=>r.data);saveLocal(c)});
-  const pr=out.find(r=>r.kind==="config"&&r.id==="prefs");if(pr&&pr.data&&Array.isArray(pr.data.people)){S.prefs=pr.data;lsSet("fit-prefs",S.prefs)}else{S.prefs=null}
+  const pr=out.find(r=>r.user_id===S.uid&&r.kind==="config"&&r.id==="prefs");if(pr&&pr.data&&Array.isArray(pr.data.people)){S.prefs=pr.data;lsSet("fit-prefs",S.prefs)}else{S.prefs=null}
   ensurePrefs();if(!pr)savePrefs();
 }
 async function startSupa(){
@@ -404,19 +416,34 @@ async function startSupa(){
   try{const mod=await import("https://esm.sh/@supabase/supabase-js@2");sb=mod.createClient(SUPA.url,SUPA.key,{auth:{persistSession:true,autoRefreshToken:true}})}catch(e){sb=null;toast("Can't reach the sign-in service. Working on this phone for now.");return}
   const {data:{session}}=await sb.auth.getSession();
   if(session)await afterLogin(session);else openAuth();
-  sb.auth.onAuthStateChange((ev,s)=>{if(ev==="SIGNED_OUT"){S.mode="phone";S.user=null;setStatus();openAuth()}});
+  sb.auth.onAuthStateChange((ev,s)=>{if(ev==="SIGNED_OUT"){S.mode="phone";S.user=null;S.uid=null;setStatus();openAuth()}else if(ev==="SIGNED_IN"&&s&&s.user&&s.user.id!==S.uid){setTimeout(()=>afterLogin(s),0)}});
+  if(/access_token|type=invite|type=magiclink/.test(location.hash))history.replaceState(null,"",location.pathname);
   addEventListener("online",flush);
 }
 async function afterLogin(session){
+  let me=null;try{const {data,error}=await sb.rpc("whoami");if(error)throw error;me=data}catch(e){toast("Couldn't check your access. Check your signal and reopen.");return}
+  if(!me||!me.member){openAuth();$("auMsg").textContent="This app is private. Ask Ashton to add "+session.user.email+".";await sb.auth.signOut();return}
+  S.self=me.person;S.shared=(me.shared||[]).filter(s=>s.uid).map(s=>({id:s.person,name:s.name,uid:s.uid,by:null}));
   S.user=session.user.email;S.uid=session.user.id;S.mode="supa";setStatus();
   const scope="fit-owner";const prev=lsGet(scope);
   if(prev&&prev!==session.user.id){COLLS.forEach(c=>{S.data[c]=[];saveLocal(c)});S.prefs=null;localStorage.removeItem(QKEY)}
-  if(!prev){COLLS.forEach(c=>S.data[c].forEach(r=>r&&r.id&&queue({op:"put",kind:c,id:r.id,data:r})))}
+  if(!prev){COLLS.forEach(c=>S.data[c].forEach(r=>{if(!r||!r.id)return;if(S.self!=="ashton"&&(r.lifter||"ashton")==="ashton")r.lifter=S.self;queue({op:"put",kind:c,id:r.id,data:r})}))}
   lsSet(scope,session.user.id);
   try{await flush();await sbLoad()}catch(e){toast("Couldn't load your data. Check your signal and reopen.")}
   renderAll();$("authDlg").close&&$("authDlg").open&&$("authDlg").close();
 }
 let auMode="in";
+async function sendLink(){
+  const email=$("auEmail").value.trim();if(!/.+@.+\..+/.test(email)){$("auMsg").textContent="Enter your email first.";return}
+  $("auLink").disabled=true;$("auMsg").textContent="";
+  try{const {error}=await sb.auth.signInWithOtp({email,options:{emailRedirectTo:location.origin+location.pathname}});if(error)throw error;$("auMsg").textContent="Sent. Open the link in that email on this device."}
+  catch(e){$("auMsg").textContent=/not.authorized|address_not_authorized/i.test(String(e&&e.message))?"Email links aren't turned on for this address yet. Use a password instead.":String(e&&e.message||"That didn't send. Try again.")}
+  $("auLink").disabled=false;
+}
+async function setPw(){
+  const pw=$("auPass").value;if(pw.length<8){$("auMsg").textContent="Type a new password of 8 or more characters in the box above, then tap Set password.";$("auPass").focus();return}
+  const {error}=await sb.auth.updateUser({password:pw});$("auMsg").textContent=error?String(error.message):"Password saved. You can sign in with it anywhere.";if(!error)$("auPass").value="";
+}
 function openAuth(){const d=$("authDlg");$("auOut").hidden=!S.user;$("auWho").textContent=S.user?"Signed in as "+S.user:"";$("auMsg").textContent="";if(!d.open)d.showModal()}
 async function doAuth(){
   const email=$("auEmail").value.trim(),pw=$("auPass").value;if(!email||pw.length<8){$("auMsg").textContent="Enter your email and a password of 8 or more characters.";return}
@@ -478,9 +505,9 @@ function todaysPlan(){const t=today(),w=planWeek().find(x=>x.k===t);const rot=P(
 
 /* ================= Header / people ================= */
 function renderWho(){
-  $("who").innerHTML=S.prefs.people.map(p=>'<button type="button" class="'+(S.lifter===p.id?"on":"")+'" data-who="'+esc(p.id)+'">'+esc(p.name)+'</button>').join("");
-  $("who").parentElement.hidden=S.prefs.people.length<2;
-  const n=pname(S.lifter);$("ttl").textContent=n==="Me"?"Training":n+"'s training";
+  $("who").innerHTML=people().map(p=>'<button type="button" class="'+(S.lifter===p.id?"on":"")+'" data-who="'+esc(p.id)+'">'+esc(p.name)+(p.ro?' <span class="ro">view</span>':'')+'</button>').join("");
+  $("who").parentElement.hidden=people().length<2;
+  const n=pname(S.lifter);$("ttl").textContent=n==="Me"?"Training":n+"'s training";document.body.classList.toggle("viewonly",ro());
   const d=new Date();$("kick").textContent=wk[d.getDay()]+" "+(d.getMonth()+1)+"/"+d.getDate();
 }
 
@@ -799,7 +826,7 @@ document.addEventListener("change",e=>{const t=e.target;if(t.closest('section[da
 document.addEventListener("click",async e=>{
   const b=e.target.closest("button");if(!b)return;
   if(b.closest("#setDlg")){onSettingsClick(b);return}
-  if(b.closest("#authDlg")){if(b.id==="auGo")doAuth();if(b.id==="auSwap"){auMode=auMode==="in"?"up":"in";$("auTitle").textContent=auMode==="in"?"Sign in":"Create an account";$("auGo").textContent=auMode==="in"?"Sign in":"Create account";b.textContent=auMode==="in"?"Create an account":"I have an account";$("auPass").autocomplete=auMode==="in"?"current-password":"new-password"}if(b.id==="auSignOut"&&sb){await sb.auth.signOut()}return}
+  if(b.closest("#authDlg")){if(b.id==="auGo")doAuth();if(b.id==="auSwap"){auMode=auMode==="in"?"up":"in";$("auTitle").textContent=auMode==="in"?"Sign in":"Create an account";$("auGo").textContent=auMode==="in"?"Sign in":"Create account";b.textContent=auMode==="in"?"Create an account":"I have an account";$("auPass").autocomplete=auMode==="in"?"current-password":"new-password"}if(b.id==="auLink"&&sb)sendLink();if(b.id==="auSetPw"&&sb)setPw();if(b.id==="auSignOut"&&sb){await sb.auth.signOut()}return}
   if(b.dataset.who){if(b.dataset.who===S.lifter)return;S.lifter=b.dataset.who;lsSet("fit-lifter",S.lifter);loadDraft();S.fDate=today();$("aiOut").textContent="";renderAll();return}
   if(b.id==="setBtn"){renderSettings();$("setDlg").showModal();return}
   if(b.id==="acctBtn"){openAuth();return}
