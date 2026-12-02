@@ -781,15 +781,15 @@ function renderSteps(){
 /* ================= Train ================= */
 const dKey=()=>"fit-draft-"+S.lifter;
 let draft=null;
-function newDraft(day){return {day,date:today(),exercises:(splitOf()[day]||[]).map(x=>({name:x.name,sets:startSets(x.name)})),cardio:{type:day==="Abs"?"Treadmill":day==="Cardio"?"Treadmill":"",min:"",dist:""},notes:""}}
-function loadDraft(){draft=lsGet(dKey());if(draft&&draft.date!==today()&&!draft.exercises.some(x=>x.sets.some(t=>t.r!==""))){draft=null;localStorage.removeItem(dKey())}S.day=draft?draft.day:null}
+function newDraft(day){return {day,date:today(),made:today(),exercises:(splitOf()[day]||[]).map(x=>({name:x.name,sets:startSets(x.name)})),cardio:{type:day==="Abs"?"Treadmill":day==="Cardio"?"Treadmill":"",min:"",dist:""},notes:""}}
+function loadDraft(){draft=lsGet(dKey());if(draft&&!draft.editId&&(draft.made||draft.date)!==today()&&!draft.exercises.some(x=>x.sets.some(t=>t.r!==""))&&!(draft.cardio&&(draft.cardio.min||draft.cardio.dist))){draft=null;localStorage.removeItem(dKey())}S.day=draft?draft.day:null}
 function saveDraft(){if(draft)lsSet(dKey(),draft)}
 function planOf(name){for(const d in splitOf()){const x=splitOf()[d].find(e=>e.name.toLowerCase()===name.toLowerCase());if(x)return x.plan||""}return ""}
 function renderTrain(){
   const {w,next}=todaysPlan(),pl=w.state==="now"?w.day:next;$("trPlan").textContent="Plan: "+lbl(pl);
   $("dayPick").innerHTML=dayList().map(d=>'<button type="button" class="chip'+(S.day===d?" on":"")+(d===pl&&S.day!==d?" plan":"")+'" data-day="'+esc(d)+'">'+esc(lbl(d))+'</button>').join("");
   if(!draft){S.day=pl;draft=newDraft(pl);saveDraft();$("dayPick").querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.day===pl))}
-  $("wDate").value=draft.date;$("cType").value=draft.cardio.type||"";$("cMin").value=draft.cardio.min||"";$("cDist").value=draft.cardio.dist||"";$("wNotes").value=draft.notes||"";
+  $("finish").textContent=draft.editId?"Save changes":"Finish workout";$("wDate").value=draft.date;$("cType").value=draft.cardio.type||"";$("cMin").value=draft.cardio.min||"";$("cDist").value=draft.cardio.dist||"";$("wNotes").value=draft.notes||"";
   const nk=S.lifter==="cristian"?"c":S.lifter==="ashton"?"a":"x";
   $("exList").innerHTML=(DAYNOTE[draft.day]?'<div class="daynote">'+esc(DAYNOTE[draft.day])+'</div>':'')+(draft.exercises.length?draft.exercises.map((x,i)=>{const t=isTime(x.name),c=cue(S.lifter,x.name),st=STARTW[x.name.toLowerCase()],note=st&&st.note[nk]&&c.k==="new"?" · "+st.note[nk]:"";
     return '<div class="ex"><div class="exhead"><div><h3>'+esc(x.name)+' <button type="button" class="howto" data-how="'+esc(x.name)+'" aria-label="How to do '+esc(x.name)+'">How to</button></h3><div class="plan">'+esc(planOf(x.name)+note)+'</div><div class="hint">'+esc(c.txt)+(c.next?' · Next: <b>'+esc(c.next.split(". ")[0])+'</b>':'')+'</div></div>'+(c.k==="push"||c.k==="stall"?'<span class="tag '+c.k+'">'+(c.k==="push"?"Push":"Stalled")+'</span>':'<button type="button" class="x" data-rmex="'+i+'" aria-label="Remove '+esc(x.name)+'">✕</button>')+'</div>'+
@@ -797,15 +797,16 @@ function renderTrain(){
     x.sets.map((s,j)=>'<div class="set"><span class="n">'+(j+1)+'</span>'+(t?'<span></span>':'<input inputmode="decimal" type="number" step="2.5" min="0" aria-label="Set '+(j+1)+' weight" data-ex="'+i+'" data-set="'+j+'" data-f="w" value="'+esc(s.w)+'">')+'<input inputmode="numeric" type="number" min="0" aria-label="Set '+(j+1)+(t?" seconds":" reps")+'" data-ex="'+i+'" data-set="'+j+'" data-f="r" value="'+esc(s.r)+'"><button type="button" class="x" data-rmset="'+i+'-'+j+'" aria-label="Remove set">−</button></div>').join("")+
     '<div class="bar2"><button type="button" class="small" data-addset="'+i+'">+ Set</button>'+(c.k==="push"||c.k==="stall"?'<button type="button" class="small ghost" data-rmex="'+i+'">Remove</button>':'')+'</div></div>'}).join(""):'<div class="empty">No lifts on this day. Add one below or log cardio.</div>');
 }
-function onTrainInput(e){const t=e.target;if(!draft)return;
+function onTrainInput(e){const t=e.target;if(!draft){if(t.id!=="wDate")return;const {w,next}=todaysPlan();S.day=w.state==="now"?w.day:next;draft=newDraft(S.day)}
   if(t.dataset.ex!=null){draft.exercises[+t.dataset.ex].sets[+t.dataset.set][t.dataset.f]=t.value;if(t.dataset.f==="r"&&t.value&&e.type==="change")timerStart()}
   else if(t.id==="wDate")draft.date=t.value;else if(t.id==="cType")draft.cardio.type=t.value;else if(t.id==="cMin")draft.cardio.min=t.value;else if(t.id==="cDist")draft.cardio.dist=t.value;else if(t.id==="wNotes")draft.notes=t.value;
   saveDraft()}
 function pickDay(d,force){
   if(draft&&draft.day===d)return;
+  if(draft&&draft.editId){draft.day=d;S.day=d;saveDraft();renderTrain();return}
   const typed=draft&&draft.exercises.some(x=>x.sets.some(s=>s.r!==""));
   if(typed&&!force){toast("You have sets typed in. Tap "+lbl(d)+" again to switch and drop them.");pickDay.pending=d;return}
-  S.day=d;draft=newDraft(d);saveDraft();renderTrain();
+  const keep=draft&&draft.date;S.day=d;draft=newDraft(d);if(keep)draft.date=keep;saveDraft();renderTrain();
 }
 async function addExercise(){const v=$("newEx").value.trim().slice(0,60);if(!v)return;
   if(!draft){const {w,next}=todaysPlan();S.day=w.state==="now"?w.day:next;draft=newDraft(S.day)}
@@ -818,11 +819,11 @@ async function finish(){
   const c=draft.cardio,cardio=c.type&&(num(c.min)||num(c.dist))?{type:c.type,min:num(c.min),dist:num(c.dist)}:null;
   if(!ex.length&&!cardio)return toast("Nothing logged yet. Add reps to at least one set.");
   const prs=[];ex.forEach(x=>{if(isTime(x.name))return;const b=bestE1(S.lifter,x.name),m=Math.max(...x.sets.map(s=>e1(s.w,s.r)));if(b>0&&m>b){const s=x.sets.reduce((a,s)=>e1(s.w,s.r)>e1(a.w,a.r)?s:a);prs.push(x.name+" "+s.w+"×"+s.r)}});
-  const rec={id:uid("s"),lifter:S.lifter,date:draft.date||today(),day:draft.day,exercises:ex,cardio,notes:String(draft.notes||"").slice(0,500),prs,createdAt:Date.now()};
+  const ed=draft.editId,rec={id:ed||uid("s"),lifter:S.lifter,date:draft.date||today(),day:draft.day,exercises:ex,cardio,notes:String(draft.notes||"").slice(0,500),prs:ed?(draft.prs||[]):prs,createdAt:ed?(draft.createdAt||Date.now()):Date.now()};
   const btn=$("finish");btn.disabled=true;
   try{await put("sessions",rec)}catch(e){toast("Saved on this phone. It will sync when it can.")}
   btn.disabled=false;localStorage.removeItem(dKey());draft=null;S.day=null;timerStop();renderAll();location.hash="#today";
-  toast(prs.length?"Saved. New PR: "+prs.join(", "):"Workout saved.");
+  toast(ed?"Workout updated.":prs.length?"Saved. New PR: "+prs.join(", "):"Workout saved.");
 }
 /* Rest timer */
 let tmLeft=0,tmH=null;
@@ -880,7 +881,7 @@ function renderProgress(){
   $("weeks").innerHTML=wks.map(w=>'<div class="mrow" style="margin-top:6px"><span class="kicker">'+esc(md(w.a))+'</span><span class="v">'+w.n+'</span><div class="meter"><i style="width:'+(w.n/mx*100)+'%"></i></div></div>').join("");
   const rev=[...ss].reverse();
   $("hist").innerHTML=rev.length?rev.slice(0,60).map(s=>{const sets=(s.exercises||[]).reduce((a,x)=>a+x.sets.length,0),c=s.cardio?" · "+s.cardio.type+(s.cardio.min?" "+s.cardio.min+" min":"")+(s.cardio.dist?" "+s.cardio.dist+" mi":""):"";
-    return '<li><span><b>'+esc(wk[pd(s.date).getDay()]+" "+md(s.date)+" · "+lbl(s.day))+'</b><br><span class="hint">'+esc((s.exercises||[]).map(x=>x.name).join(", ")+(sets?" ("+sets+" sets)":"")+c)+'</span>'+((s.prs||[]).length?'<br><span class="tag pr">PR</span> <span class="hint">'+esc(s.prs.join(", "))+'</span>':"")+'</span><span><button type="button" class="small ghost" data-del="'+esc(s.id)+'">Delete</button></span></li>'}).join(""):'<li><span class="sub">No workouts logged yet.</span></li>';
+    return '<li><span><b>'+esc(wk[pd(s.date).getDay()]+" "+md(s.date)+" · "+lbl(s.day))+'</b><br><span class="hint">'+esc((s.exercises||[]).map(x=>x.name).join(", ")+(sets?" ("+sets+" sets)":"")+c)+'</span>'+((s.prs||[]).length?'<br><span class="tag pr">PR</span> <span class="hint">'+esc(s.prs.join(", "))+'</span>':"")+'</span><span><button type="button" class="small ghost" data-sedit="'+esc(s.id)+'">Edit</button> <button type="button" class="small ghost" data-del="'+esc(s.id)+'">Delete</button></span></li>'}).join(""):'<li><span class="sub">No workouts logged yet.</span></li>';
 }
 function svgFrame(svg,pts,keys,colors,emptyTxt){
   const W=svg.clientWidth||600,H=svg.clientHeight||210;
@@ -1218,6 +1219,9 @@ document.addEventListener("click",async e=>{
   if(b.dataset.water){addWater(+b.dataset.water);return}
   if(b.id==="fPrev"||b.id==="fNext"){const d=addDays(pd(S.fDate),b.id==="fPrev"?-1:1);if(iso(d)<=today()){S.fDate=iso(d);renderFuel()}return}
   if(b.id==="bwSave"){saveBw();return}if(b.id==="gAdd"){addGoal();return}if(b.id==="aSave"){saveArmy();return}
+  if(b.dataset.sedit){const x=S.data.sessions.find(r=>r.id===b.dataset.sedit);if(!x||ro())return;
+    draft={day:x.day,date:x.date,exercises:(x.exercises||[]).map(e=>({name:e.name,sets:e.sets.map(t=>({w:t.w?String(t.w):"",r:String(t.r)}))})),cardio:{type:(x.cardio&&x.cardio.type)||"",min:(x.cardio&&x.cardio.min)||"",dist:(x.cardio&&x.cardio.dist)||""},notes:x.notes||"",editId:x.id,createdAt:x.createdAt,prs:x.prs||[]};
+    S.day=x.day;saveDraft();location.hash="#train";renderTrain();toast("Editing "+wk[pd(x.date).getDay()]+" "+md(x.date)+". Change anything, then Save changes.");return}
   const kill=b.dataset.del||b.dataset.adel||b.dataset.mdel||b.dataset.bdel||b.dataset.gdel;
   if(kill){if(!b.dataset.ok){b.dataset.ok="1";const o=b.textContent;b.textContent="Tap to confirm";setTimeout(()=>{b.dataset.ok="";b.textContent=o},3000);return}
     try{if(b.dataset.del)await del("sessions",kill);else if(b.dataset.adel)await del("acft",kill);else if(b.dataset.mdel)await del("meals",kill);else if(b.dataset.bdel)await del("body",kill);else{P().goals=P().goals.filter(g=>g.id!==kill);savePrefs()}}catch(err){toast("Removed here. Sync will retry.")}
