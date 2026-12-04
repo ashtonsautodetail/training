@@ -217,6 +217,7 @@ a.btn.main{background:linear-gradient(180deg,color-mix(in oklab,var(--acc),#fff 
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media print{nav.tabs,.timer,button,.iconbtn{display:none!important}.card{break-inside:avoid;box-shadow:none;backdrop-filter:none}body{background:#fff;color:#000}}
 .set input::placeholder{color:var(--soft);opacity:.6;font-weight:500}
+.plates:empty{display:none}.plates{margin:2px 0 6px 28px;font-size:12.5px}
 
 </style>
 </head><body>
@@ -786,6 +787,9 @@ function newDraft(day){return {day,date:today(),made:today(),exercises:(splitOf(
 function loadDraft(){draft=lsGet(dKey());if(draft&&!draft.editId&&(draft.made||draft.date)!==today()&&!draft.exercises.some(x=>x.sets.some(t=>t.r!==""))&&!(draft.cardio&&(draft.cardio.min||draft.cardio.dist))){draft=null;localStorage.removeItem(dKey())}S.day=draft?draft.day:null}
 function saveDraft(){if(draft)lsSet(dKey(),draft)}
 function planOf(name){for(const d in splitOf()){const x=splitOf()[d].find(e=>e.name.toLowerCase()===name.toLowerCase());if(x)return x.plan||""}return ""}
+function isBar(n){return /bench|squat|deadlift|barbell|\brdl\b|sldl|hip thrust|shrug|bent over row|overhead press|ohp/i.test(n)&&!/smith|dumbbell|db |machine|cable|hack|leg press/i.test(n)}
+function plates(w){w=num(w);if(!(w>45))return "";let r=(w-45)/2;const out=[];[45,35,25,10,5,2.5].forEach(p=>{while(r>=p-1e-9){out.push(p);r-=p}});return "Plates for "+w+": "+(out.length?out.join(" + "):"bar only")+" a side"+(r>0.01?" ("+Math.round(r*2*10)/10+" lb short)":"")}
+function platesTxt(x){return isBar(x.name)?plates(Math.max(0,...x.sets.map(t=>num(t.w)||0))):""}
 function prevSets(name){const h=liftHist(S.lifter,name).filter(x=>!draft||x.id!==draft.editId&&x.date<=(draft.date||today()));return h.length?h[h.length-1].sets:[]}
 function renderTrain(){
   const {w,next}=todaysPlan(),pl=w.state==="now"?w.day:next;$("trPlan").textContent="Plan: "+lbl(pl);
@@ -797,12 +801,13 @@ function renderTrain(){
     return '<div class="ex"><div class="exhead"><div><h3>'+esc(x.name)+' <button type="button" class="howto" data-how="'+esc(x.name)+'" aria-label="How to do '+esc(x.name)+'">How to</button></h3><div class="plan">'+esc(planOf(x.name)+note)+'</div><div class="hint">'+esc(c.txt)+(c.next?' · Next: <b>'+esc(c.next.split(". ")[0])+'</b>':'')+'</div></div>'+(c.k==="push"||c.k==="stall"?'<span class="tag '+c.k+'">'+(c.k==="push"?"Push":"Stalled")+'</span>':'<button type="button" class="x" data-rmex="'+i+'" aria-label="Remove '+esc(x.name)+'">✕</button>')+'</div>'+
     '<div class="unit"><span></span><span>'+(t?"":"lb")+'</span><span>'+(t?"Seconds":"Reps")+'</span><span></span></div>'+
     x.sets.map((s,j)=>{const ls=prevSets(x.name)[j]||{};return '<div class="set"><span class="n">'+(j+1)+'</span>'+(t?'<span></span>':'<input inputmode="decimal" type="number" step="2.5" min="0" aria-label="Set '+(j+1)+' weight" data-ex="'+i+'" data-set="'+j+'" data-f="w" value="'+esc(s.w)+'"'+(num(ls.w)>0?' placeholder="'+esc(ls.w)+'"':'')+'>')+'<input inputmode="numeric" type="number" min="0" aria-label="Set '+(j+1)+(t?" seconds":" reps")+'" data-ex="'+i+'" data-set="'+j+'" data-f="r" value="'+esc(s.r)+'"'+(num(ls.r)>0?' placeholder="'+esc(ls.r)+'"':'')+'><button type="button" class="x" data-rmset="'+i+'-'+j+'" aria-label="Remove set">−</button></div>'}).join("")+
-    '<div class="bar2"><button type="button" class="small" data-addset="'+i+'">+ Set</button>'+(c.k==="push"||c.k==="stall"?'<button type="button" class="small ghost" data-rmex="'+i+'">Remove</button>':'')+'</div></div>'}).join(""):'<div class="empty">No lifts on this day. Add one below or log cardio.</div>');
+    '<div class="plates hint" data-pl="'+i+'">'+esc(platesTxt(x))+'</div><div class="bar2"><button type="button" class="small" data-addset="'+i+'">+ Set</button>'+(c.k==="push"||c.k==="stall"?'<button type="button" class="small ghost" data-rmex="'+i+'">Remove</button>':'')+'</div></div>'}).join(""):'<div class="empty">No lifts on this day. Add one below or log cardio.</div>');
 }
 function onTrainInput(e){const t=e.target;if(!draft){if(t.id!=="wDate")return;const {w,next}=todaysPlan();S.day=w.state==="now"?w.day:next;draft=newDraft(S.day)}
   if(t.dataset.ex!=null){const x=draft.exercises[+t.dataset.ex],j=+t.dataset.set,old=t.dataset.f==="w"?(t.dataset.was??x.sets[j].w):"";x.sets[j][t.dataset.f]=t.value;
     if(t.dataset.f==="w"&&e.type==="input"&&t.dataset.was==null)t.dataset.was=old;
     if(t.dataset.f==="w"&&e.type==="change"&&t.value){x.sets.forEach((q,k)=>{if(k>j&&(q.w===""||q.w===old)&&!q.r){q.w=t.value;const el=document.querySelector('[data-ex="'+t.dataset.ex+'"][data-set="'+k+'"][data-f="w"]');if(el)el.value=t.value}});delete t.dataset.was}
+    if(t.dataset.f==="w"){const pl=document.querySelector('[data-pl="'+t.dataset.ex+'"]');if(pl)pl.textContent=platesTxt(x)}
     if(t.dataset.f==="r"&&t.value&&!draft.start&&!draft.editId)draft.start=Date.now();
     if(t.dataset.f==="r"&&t.value&&e.type==="change")timerStart();wakeOn()}
   else if(t.id==="wDate")draft.date=t.value;else if(t.id==="cType")draft.cardio.type=t.value;else if(t.id==="cMin")draft.cardio.min=t.value;else if(t.id==="cDist")draft.cardio.dist=t.value;else if(t.id==="wNotes")draft.notes=t.value;
