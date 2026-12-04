@@ -847,7 +847,7 @@ function renderFuel(){
   const sn=$("snapCard");if(sn){sn.hidden=ro();$("snapLink").href=MEALSCAN+"#"+S.lifter}
   const m=S.data.meals.filter(x=>(x.lifter||"ashton")===S.lifter&&x.date===d).sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
   $("fLog").innerHTML=m.length?["Breakfast","Lunch","Dinner","Snack"].map(g=>{const it=m.filter(x=>x.meal===g);if(!it.length)return "";const s=it.reduce((a,x)=>({cal:a.cal+(num(x.cal)||0),p:a.p+(num(x.p)||0)}),{cal:0,p:0});
-    return '<div style="margin-bottom:10px"><div class="ch" style="margin:6px 0"><span class="kicker">'+g+'</span><span class="kicker">'+Math.round(s.cal)+' cal · '+Math.round(s.p)+' g</span></div><ul class="list">'+it.map(x=>'<li><span>'+esc(x.name)+(num(x.qty)&&x.qty!==1?' <span class="r">×'+esc(x.qty)+'</span>':'')+'<br><span class="hint">'+esc(Math.round(num(x.cal)||0)+" cal · "+r1(num(x.p)||0)+" P · "+r1(num(x.c)||0)+" C · "+r1(num(x.f)||0)+" F")+'</span></span><span><button type="button" class="small ghost" data-mdel="'+esc(x.id)+'">Delete</button></span></li>').join("")+'</ul></div>'}).join(""):'<div class="empty">No food logged for this day.</div>';
+    return '<div style="margin-bottom:10px"><div class="ch" style="margin:6px 0"><span class="kicker">'+g+'</span><span class="kicker">'+Math.round(s.cal)+' cal · '+Math.round(s.p)+' g</span></div><ul class="list">'+it.map(x=>'<li><span>'+esc(x.name)+(num(x.qty)&&x.qty!==1?' <span class="r">×'+esc(x.qty)+'</span>':'')+'<br><span class="hint">'+esc(Math.round(num(x.cal)||0)+" cal · "+r1(num(x.p)||0)+" P · "+r1(num(x.c)||0)+" C · "+r1(num(x.f)||0)+" F")+'</span></span><span><button type="button" class="small ghost" data-medit="'+esc(x.id)+'">Edit</button> <button type="button" class="small ghost" data-mdel="'+esc(x.id)+'">Delete</button></span></li>').join("")+'</ul></div>'}).join(""):'<div class="empty">No food logged for this day.'+(!ro()&&mealsOn(S.lifter,iso(addDays(pd(S.fDate),-1))).length?'<br><button type="button" class="small" id="fCopy" style="margin-top:10px">Copy the day before</button>':'')+'</div>';
   const days=[...Array(7)].map((_,i)=>iso(addDays(new Date(),i-6))),vals=days.map(x=>dayTotals(S.lifter,x)),mx=Math.max(t.cal||0,...vals.map(v=>v.cal),1000);
   $("fWeek").innerHTML=vals.map((v,i)=>'<div class="bcol"><div class="bar'+(t.cal&&v.cal>=t.cal?" met":"")+'" style="height:'+(v.cal/mx*100).toFixed(1)+'%"><span>'+(v.cal?Math.round(v.cal/100)/10+"k":"")+'</span></div></div>').join("")+(t.cal?'<div class="gl" style="bottom:'+(t.cal/mx*100).toFixed(1)+'%"><em>'+t.cal+'</em></div>':"");
   $("fWeekDays").innerHTML=days.map(x=>'<div>'+wk[pd(x).getDay()]+'</div>').join("");
@@ -855,9 +855,12 @@ function renderFuel(){
   const ld=vals.filter(v=>v.n);$("fWkTxt").textContent=ld.length?"Avg protein "+Math.round(ld.reduce((a,v)=>a+v.p,0)/ld.length)+" g":"";
 }
 function qfAll(){return [...(P().recipes||[]).map(r=>{const p=rcPer(r);return [r.name,p.cal,p.p,p.c,p.f,1]}),...P().foods.map(f=>[f.name,f.cal,f.p,f.c,f.f]),...FOODS]}
+let medit=null;
+function mealsOn(l,d){return (S.data.meals||[]).filter(x=>x.lifter===l&&x.date===d)}
 async function addFood(f,qty){
-  qty=num(qty)||1;const rec={id:uid("m"),lifter:S.lifter,date:S.fDate,meal:$("fMeal").value||mealDefault(),name:f.name.slice(0,60),qty,cal:r1((num(f.cal)||0)*qty),p:r1((num(f.p)||0)*qty),c:r1((num(f.c)||0)*qty),f:r1((num(f.f)||0)*qty),createdAt:Date.now()};
-  try{await put("meals",rec)}catch(e){}renderFuel();renderFuelMini();toast("Added "+rec.name+".");
+  qty=num(qty)||1;const old=medit&&S.data.meals.find(x=>x.id===medit);medit=null;$("fAdd").textContent="Add";
+  const rec={id:old?old.id:uid("m"),lifter:S.lifter,date:S.fDate,meal:$("fMeal").value||mealDefault(),name:f.name.slice(0,60),qty,cal:r1((num(f.cal)||0)*qty),p:r1((num(f.p)||0)*qty),c:r1((num(f.c)||0)*qty),f:r1((num(f.f)||0)*qty),createdAt:old?(old.createdAt||Date.now()):Date.now()};if(old){rec.date=old.date;if(!$("fMeal").value)rec.meal=old.meal}
+  try{await put("meals",rec)}catch(e){}renderFuel();renderFuelMini();toast((old?"Updated ":"Added ")+rec.name+".");
 }
 async function addWater(oz){const id=S.lifter+"_"+S.fDate,cur=waterOf(S.lifter,S.fDate);try{await put("water",{id,lifter:S.lifter,date:S.fDate,oz:Math.max(0,cur+oz)})}catch(e){}renderFuel();renderFuelMini()}
 
@@ -1222,6 +1225,12 @@ document.addEventListener("click",async e=>{
   if(b.dataset.sedit){const x=S.data.sessions.find(r=>r.id===b.dataset.sedit);if(!x||ro())return;
     draft={day:x.day,date:x.date,exercises:(x.exercises||[]).map(e=>({name:e.name,sets:e.sets.map(t=>({w:t.w?String(t.w):"",r:String(t.r)}))})),cardio:{type:(x.cardio&&x.cardio.type)||"",min:(x.cardio&&x.cardio.min)||"",dist:(x.cardio&&x.cardio.dist)||""},notes:x.notes||"",editId:x.id,createdAt:x.createdAt,prs:x.prs||[]};
     S.day=x.day;saveDraft();location.hash="#train";renderTrain();toast("Editing "+wk[pd(x.date).getDay()]+" "+md(x.date)+". Change anything, then Save changes.");return}
+  if(b.dataset.medit){const x=S.data.meals.find(r=>r.id===b.dataset.medit);if(!x||ro())return;const q=num(x.qty)||1;medit=x.id;
+    $("fName").value=x.name;$("fMeal").value=x.meal||"";$("fQty").value=q;$("fCal").value=r1((num(x.cal)||0)/q);$("fP").value=r1((num(x.p)||0)/q);$("fC").value=r1((num(x.c)||0)/q);$("fF").value=r1((num(x.f)||0)/q);
+    $("fAdd").textContent="Save";$("fName").scrollIntoView({behavior:"smooth",block:"center"});toast("Editing "+x.name+". Change it, then tap Save.");return}
+  if(b.id==="fCopy"){if(ro())return;const src=mealsOn(S.lifter,iso(addDays(pd(S.fDate),-1)));let n=0;
+    for(const x of src){try{await put("meals",Object.assign({},x,{id:uid("m"),date:S.fDate,createdAt:Date.now()+n}))}catch(e){}n++}
+    renderFuel();renderFuelMini();toast("Copied "+n+" items.");return}
   const kill=b.dataset.del||b.dataset.adel||b.dataset.mdel||b.dataset.bdel||b.dataset.gdel;
   if(kill){if(!b.dataset.ok){b.dataset.ok="1";const o=b.textContent;b.textContent="Tap to confirm";setTimeout(()=>{b.dataset.ok="";b.textContent=o},3000);return}
     try{if(b.dataset.del)await del("sessions",kill);else if(b.dataset.adel)await del("acft",kill);else if(b.dataset.mdel)await del("meals",kill);else if(b.dataset.bdel)await del("body",kill);else{P().goals=P().goals.filter(g=>g.id!==kill);savePrefs()}}catch(err){toast("Removed here. Sync will retry.")}
