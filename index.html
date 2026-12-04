@@ -218,6 +218,12 @@ a.btn.main{background:linear-gradient(180deg,color-mix(in oklab,var(--acc),#fff 
 @media print{nav.tabs,.timer,button,.iconbtn{display:none!important}.card{break-inside:avoid;box-shadow:none;backdrop-filter:none}body{background:#fff;color:#000}}
 .set input::placeholder{color:var(--soft);opacity:.6;font-weight:500}
 .plates:empty{display:none}.plates{margin:2px 0 6px 28px;font-size:12.5px}
+.toast.pr{background:linear-gradient(180deg,color-mix(in oklab,var(--acc),#fff 14%),var(--acc));color:#fff;font-size:16px}.toast.pr b{margin-right:6px}
+.burst{position:fixed;left:50%;bottom:calc(120px + var(--safe-b));width:0;height:0;z-index:7;pointer-events:none}
+.burst i{position:absolute;width:8px;height:8px;border-radius:2px;background:var(--acc);opacity:0;animation:burst 1.4s cubic-bezier(.2,.7,.3,1) var(--d) forwards}
+.burst i:nth-child(3n){background:#fff}.burst i:nth-child(4n){background:color-mix(in oklab,var(--acc),#fff 40%)}
+@keyframes burst{0%{opacity:1;transform:translate(0,0) rotate(0)}100%{opacity:0;transform:translate(calc(var(--x)*170px),calc(var(--y)*260px)) rotate(540deg)}}
+@media (prefers-reduced-motion:reduce){.burst{display:none}}
 
 </style>
 </head><body>
@@ -439,7 +445,7 @@ const uid=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const lsGet=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const clone=o=>JSON.parse(JSON.stringify(o));
-function toast(t){const el=$("toast");el.textContent=t;el.style.display="block";clearTimeout(toast.h);toast.h=setTimeout(()=>el.style.display="none",3200)}
+function toast(t){const el=$("toast");el.classList.remove("pr");el.textContent=t;el.style.display="block";clearTimeout(toast.h);toast.h=setTimeout(()=>el.style.display="none",3200)}
 function monday(d){return new Date(d.getFullYear(),d.getMonth(),d.getDate()-((d.getDay()+6)%7))}
 function unwrap(p){if(p==null)return null;if(typeof p==="string"){try{return unwrap(JSON.parse(p))}catch(e){return null}}if(Array.isArray(p.content)){const t=p.content.find(c=>c&&c.type==="text");if(t)return unwrap(t.text)}if(p.structuredContent)return p.structuredContent;return p}
 const IN_CLAUDE=typeof window.claude==="object"&&window.claude&&typeof window.claude.use==="function";
@@ -686,11 +692,14 @@ function renderWho(){
 }
 
 /* ================= Today ================= */
+function streak(){const ss=sessionsOf(S.lifter);if(!ss.length)return 0;const cnt={};ss.forEach(x=>{const k=iso(monday(pd(x.date)));cnt[k]=(cnt[k]||0)+1});
+  let m=monday(new Date()),n=0;if((cnt[iso(m)]||0)<3)m=addDays(m,-7);while((cnt[iso(m)]||0)>=3){n++;m=addDays(m,-7)}return n}
 function renderToday(){
   const {w,next}=todaysPlan();
   if(w.state==="done"){$("tKick").textContent="Done today";$("tPlan").textContent=w.day.split("+").map(lbl).join(" + ");$("tSub").textContent="Next up: "+lbl(next)+". Nice work.";$("tStart").textContent="Log another"}
   else if(w.state==="rest"){$("tKick").textContent="Rest day";$("tPlan").textContent="Rest";$("tSub").textContent="Next up: "+lbl(next)+". Want to train anyway? Start it.";$("tStart").textContent="Start "+lbl(next)}
   else{const last=lastRotSession();$("tKick").textContent="Today's plan";$("tPlan").textContent=lbl(w.day);$("tSub").textContent=last?"Last was "+lbl(last.day)+" on "+wk[pd(last.date).getDay()]+" "+md(last.date)+".":"First workout in the rotation.";$("tStart").textContent="Start "+lbl(w.day)}
+  const stk=streak();if(stk>=2)$("tSub").textContent+=" "+stk+" weeks in a row with 3+ workouts.";
   $("tStart").dataset.day=w.state==="done"||w.state==="rest"?next:w.day;
   $("tWeek").innerHTML=planWeek().map(x=>'<div class="wd '+(x.state==="done"?"done":x.state==="now"?"now":x.state==="rest"?"rest":"")+'">'+wk[x.d.getDay()]+'<b>'+esc(x.state==="miss"?"–":x.day.split("+").map(d=>d==="Abs"?"Abs":d).join("+"))+'</b></div>').join("");
   const cd=$("tStart").dataset.day;$("tCueDay").textContent=lbl(cd);
@@ -801,7 +810,7 @@ function renderTrain(){
     return '<div class="ex"><div class="exhead"><div><h3>'+esc(x.name)+' <button type="button" class="howto" data-how="'+esc(x.name)+'" aria-label="How to do '+esc(x.name)+'">How to</button></h3><div class="plan">'+esc(planOf(x.name)+note)+'</div><div class="hint">'+esc(c.txt)+(c.next?' · Next: <b>'+esc(c.next.split(". ")[0])+'</b>':'')+'</div></div>'+(c.k==="push"||c.k==="stall"?'<span class="tag '+c.k+'">'+(c.k==="push"?"Push":"Stalled")+'</span>':'<button type="button" class="x" data-rmex="'+i+'" aria-label="Remove '+esc(x.name)+'">✕</button>')+'</div>'+
     '<div class="unit"><span></span><span>'+(t?"":"lb")+'</span><span>'+(t?"Seconds":"Reps")+'</span><span></span></div>'+
     x.sets.map((s,j)=>{const ls=prevSets(x.name)[j]||{};return '<div class="set"><span class="n">'+(j+1)+'</span>'+(t?'<span></span>':'<input inputmode="decimal" type="number" step="2.5" min="0" aria-label="Set '+(j+1)+' weight" data-ex="'+i+'" data-set="'+j+'" data-f="w" value="'+esc(s.w)+'"'+(num(ls.w)>0?' placeholder="'+esc(ls.w)+'"':'')+'>')+'<input inputmode="numeric" type="number" min="0" aria-label="Set '+(j+1)+(t?" seconds":" reps")+'" data-ex="'+i+'" data-set="'+j+'" data-f="r" value="'+esc(s.r)+'"'+(num(ls.r)>0?' placeholder="'+esc(ls.r)+'"':'')+'><button type="button" class="x" data-rmset="'+i+'-'+j+'" aria-label="Remove set">−</button></div>'}).join("")+
-    '<div class="plates hint" data-pl="'+i+'">'+esc(platesTxt(x))+'</div><div class="bar2"><button type="button" class="small" data-addset="'+i+'">+ Set</button>'+(c.k==="push"||c.k==="stall"?'<button type="button" class="small ghost" data-rmex="'+i+'">Remove</button>':'')+'</div></div>'}).join(""):'<div class="empty">No lifts on this day. Add one below or log cardio.</div>');
+    '<div class="plates hint" data-pl="'+i+'">'+esc(platesTxt(x))+'</div><div class="bar2"><button type="button" class="small" data-addset="'+i+'">+ Set</button>'+(prevSets(x.name).length&&!x.sets.some(q=>q.r!=="")?'<button type="button" class="small ghost" data-fill="'+i+'">Same as last</button>':'')+(c.k==="push"||c.k==="stall"?'<button type="button" class="small ghost" data-rmex="'+i+'">Remove</button>':'')+'</div></div>'}).join(""):'<div class="empty">No lifts on this day. Add one below or log cardio.</div>');
 }
 function onTrainInput(e){const t=e.target;if(!draft){if(t.id!=="wDate")return;const {w,next}=todaysPlan();S.day=w.state==="now"?w.day:next;draft=newDraft(S.day)}
   if(t.dataset.ex!=null){const x=draft.exercises[+t.dataset.ex],j=+t.dataset.set,old=t.dataset.f==="w"?(t.dataset.was??x.sets[j].w):"";x.sets[j][t.dataset.f]=t.value;
@@ -834,7 +843,7 @@ async function finish(){
   const btn=$("finish");btn.disabled=true;
   try{await put("sessions",rec)}catch(e){toast("Saved on this phone. It will sync when it can.")}
   btn.disabled=false;localStorage.removeItem(dKey());draft=null;S.day=null;timerStop();wakeOff();renderAll();location.hash="#today";
-  toast(ed?"Workout updated.":prs.length?"Saved. New PR: "+prs.join(", "):"Workout saved.");
+  if(!ed&&prs.length){celebrate(prs)}else toast(ed?"Workout updated.":"Workout saved.");
 }
 /* Rest timer */
 let tmLeft=0,tmH=null,tmEnd=0;
@@ -842,6 +851,9 @@ const fmt=s=>Math.floor(s/60)+":"+String(s%60).padStart(2,"0");
 function timerShow(){const el=$("timer");el.hidden=!(location.hash==="#train"||tmH);if(!tmH)$("tmT").textContent=fmt(P().timer||90)}
 function timerStart(){clearInterval(tmH);tmLeft=P().timer||90;tmEnd=Date.now()+tmLeft*1000;$("timer").className="timer run";$("timer").hidden=false;$("tmT").textContent=fmt(tmLeft);$("tmGo").textContent="Stop";
   tmH=setInterval(()=>{tmLeft=Math.ceil((tmEnd-Date.now())/1000);$("tmT").textContent=fmt(Math.max(0,tmLeft));if(tmLeft<=0){clearInterval(tmH);tmH=null;$("timer").className="timer done";$("tmT").textContent="Go";$("tmGo").textContent="Rest";try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}beep()}},1000)}
+function celebrate(prs){const el=$("toast");el.innerHTML='<b>New PR</b> '+esc(prs.join(", "));el.classList.add("pr");el.style.display="block";clearTimeout(toast.h);toast.h=setTimeout(()=>{el.style.display="none";el.classList.remove("pr")},6000);
+  try{navigator.vibrate&&navigator.vibrate([80,60,80,60,200])}catch(e){}
+  const c=document.createElement("div");c.className="burst";for(let k=0;k<28;k++){const i=document.createElement("i");i.style.setProperty("--x",(Math.random()*2-1).toFixed(2));i.style.setProperty("--y",(Math.random()*-1.2-.3).toFixed(2));i.style.setProperty("--d",(Math.random()*.25).toFixed(2)+"s");c.appendChild(i)}document.body.appendChild(c);setTimeout(()=>c.remove(),1800)}
 /* Keep the screen on while logging */
 let wlk=null;async function wakeOn(){try{if(!wlk&&navigator.wakeLock&&document.visibilityState==="visible"&&location.hash==="#train"){wlk=await navigator.wakeLock.request("screen");wlk.addEventListener("release",()=>{wlk=null})}}catch(e){wlk=null}}
 function wakeOff(){try{wlk&&wlk.release()}catch(e){}wlk=null}
@@ -1223,6 +1235,7 @@ document.addEventListener("click",async e=>{
   if(b.id==="tStart"){const d=b.dataset.day;location.hash="#train";if(!draft||draft.day!==d)pickDay(d,!draft||!draft.exercises.some(x=>x.sets.some(s=>s.r!=="")));return}
   if(b.id==="aiBtn"){aiBreakdown();return}
   if(b.dataset.day){pickDay(b.dataset.day,pickDay.pending===b.dataset.day);pickDay.pending=null;return}
+  if(b.dataset.fill!=null&&draft){const x=draft.exercises[+b.dataset.fill],p=prevSets(x.name);if(p.length){x.sets=p.map(t=>({w:isTime(x.name)?"":(num(t.w)>0?String(t.w):""),r:String(t.r)}));if(!draft.start&&!draft.editId)draft.start=Date.now();saveDraft();renderTrain();toast("Filled from last time. Change any set you beat.");wakeOn()}return}
   if(b.dataset.addset!=null&&draft){const x=draft.exercises[+b.dataset.addset],l=x.sets[x.sets.length-1];x.sets.push({w:l?l.w:"",r:""});saveDraft();renderTrain();return}
   if(b.dataset.rmset&&draft){const [i,j]=b.dataset.rmset.split("-").map(Number);draft.exercises[i].sets.splice(j,1);if(!draft.exercises[i].sets.length)draft.exercises[i].sets.push({w:"",r:""});saveDraft();renderTrain();return}
   if(b.dataset.rmex!=null&&draft){draft.exercises.splice(+b.dataset.rmex,1);saveDraft();renderTrain();return}
